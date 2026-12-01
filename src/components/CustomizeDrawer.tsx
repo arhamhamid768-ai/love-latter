@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Eye, Send, X } from 'lucide-react';
 import {
+  DEFAULT_YOUTUBE_ID,
+  extractYouTubeId,
   PROPOSAL_PRESETS,
   ProposalConfig,
   ProposalPresetId,
@@ -62,6 +64,7 @@ export function CustomizeDrawer({
         config.senderName !== PROPOSAL_PRESETS[config.preset].config.senderName
           ? config.senderName
           : presetConfig.senderName,
+      youtubeId: config.youtubeId || DEFAULT_YOUTUBE_ID,
     });
   };
 
@@ -322,6 +325,43 @@ export function CustomizeDrawer({
                 className="w-full px-3.5 py-2.5 text-sm bg-[#FBF8F7] border border-[rgba(138,43,72,0.18)] rounded-lg text-[#23141A] focus:outline-none focus:border-[#B8254E] leading-relaxed"
               />
             </div>
+          </div>
+
+          {/* Background Song */}
+          <div className="space-y-2 pt-2 border-t border-[rgba(138,43,72,0.1)]">
+            <label
+              htmlFor="youtube-song"
+              className="block text-xs font-semibold text-[#68525A]"
+            >
+              Background Song (YouTube Link or Video ID)
+            </label>
+            <input
+              id="youtube-song"
+              type="text"
+              defaultValue={
+                config.youtubeId
+                  ? `https://www.youtube.com/watch?v=${config.youtubeId}`
+                  : ''
+              }
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (!raw.trim()) {
+                  onChange({ ...config, youtubeId: '' });
+                  return;
+                }
+                const extracted = extractYouTubeId(raw);
+                if (extracted) {
+                  onChange({ ...config, youtubeId: extracted });
+                }
+              }}
+              placeholder="Paste any YouTube song link"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#FBF8F7] border border-[rgba(138,43,72,0.18)] rounded-lg text-[#23141A] focus:outline-none focus:border-[#B8254E]"
+            />
+            <p className="text-xs text-[#68525A]">
+              {config.youtubeId
+                ? `Active song ID: ${config.youtubeId} (starts automatically when she opens the letter)`
+                : 'Leave empty to disable background music'}
+            </p>
           </div>
         </div>
 

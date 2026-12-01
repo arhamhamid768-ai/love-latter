@@ -6,6 +6,7 @@ import { LetterStage } from './components/LetterStage';
 import { PetalCanvas } from './components/PetalCanvas';
 import { ProposalHeader, ProposalStage } from './components/ProposalHeader';
 import { QuestionStage } from './components/QuestionStage';
+import { YouTubeMusicPlayer } from './components/YouTubeMusicPlayer';
 import { ProposalConfig } from './types/proposal';
 import { getInitialProposalState } from './utils/shareLink';
 import {
@@ -23,14 +24,17 @@ export default function App() {
   const [stage, setStage] = useState<ProposalStage>('envelope');
   const [customizeOpen, setCustomizeOpen] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
+  const [musicStarted, setMusicStarted] = useState<boolean>(false);
 
   const handleOpenLetter = () => {
     playEnvelopeOpenSound(muted);
+    setMusicStarted(true);
     setStage('letter');
   };
 
   const handleYes = () => {
     playCelebrationChord(muted);
+    setMusicStarted(true);
     setStage('celebration');
   };
 
@@ -41,6 +45,7 @@ export default function App() {
   const handlePreviewAsRecipient = () => {
     setCustomizeOpen(false);
     setIsSharedLink(true);
+    setMusicStarted(false);
     setStage('envelope');
   };
 
@@ -59,6 +64,9 @@ export default function App() {
         muted={muted}
         onToggleMute={() => setMuted((prev) => !prev)}
         onSelectStage={(next) => {
+          if (next !== 'envelope') {
+            setMusicStarted(true);
+          }
           if (next === 'celebration') {
             playCelebrationChord(muted);
           }
@@ -106,7 +114,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-[rgba(138,43,72,0.1)] py-6 px-4 sm:px-8">
+      <footer className="border-t border-[rgba(138,43,72,0.1)] py-6 px-4 sm:px-8 pb-20 sm:pb-6">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#68525A]">
           <p>
             Forever Yours · Crafted for {config.recipientName} by{' '}
@@ -131,6 +139,12 @@ export default function App() {
           )}
         </div>
       </footer>
+
+      <YouTubeMusicPlayer
+        videoId={config.youtubeId}
+        shouldPlay={musicStarted}
+        muted={muted}
+      />
 
       <CustomizeDrawer
         open={customizeOpen}

@@ -12,6 +12,7 @@ interface CompactPayload {
   yl?: string;
   yt?: string;
   yn?: string;
+  vid?: string;
 }
 
 function toBase64Url(str: string): string {
@@ -47,6 +48,7 @@ export function encodeProposalConfig(config: ProposalConfig): string {
     yl: config.yesLabel,
     yt: config.yesResponseTitle,
     yn: config.yesResponseNote,
+    vid: config.youtubeId,
   };
   return toBase64Url(JSON.stringify(payload));
 }
@@ -79,6 +81,7 @@ export function decodeProposalConfig(encoded: string): ProposalConfig | null {
       yesLabel: data.yl?.trim() || base.yesLabel,
       yesResponseTitle: data.yt?.trim() || base.yesResponseTitle,
       yesResponseNote: data.yn?.trim() || base.yesResponseNote,
+      youtubeId: data.vid !== undefined ? data.vid : base.youtubeId,
     };
   } catch {
     return null;

@@ -1,5 +1,32 @@
 export type ProposalPresetId = 'classic' | 'roman_urdu' | 'marry_me' | 'valentine';
 
+export const DEFAULT_YOUTUBE_ID = 'YlutQsV0WWs';
+
+export function extractYouTubeId(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  try {
+    const url = new URL(trimmed);
+    const vParam = url.searchParams.get('v');
+    if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+    if (url.hostname === 'youtu.be') {
+      const id = url.pathname.replace(/^\//, '').split('/')[0];
+      if (/^[a-zA-Z0-9_-]{11}$/.test(id)) return id;
+    }
+    const parts = url.pathname.split('/').filter(Boolean);
+    const embedIdx = parts.findIndex((p) => p === 'embed' || p === 'shorts');
+    if (embedIdx !== -1 && parts[embedIdx + 1]) {
+      return parts[embedIdx + 1].slice(0, 11);
+    }
+  } catch {
+    // Fallback regex for partial URLs
+    const match = trimmed.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+    if (match?.[1]) return match[1];
+  }
+  return '';
+}
+
 export interface ProposalConfig {
   preset: ProposalPresetId;
   recipientName: string;
@@ -13,6 +40,7 @@ export interface ProposalConfig {
   noLabels: string[];
   yesResponseTitle: string;
   yesResponseNote: string;
+  youtubeId: string;
 }
 
 export const PROPOSAL_PRESETS: Record<
@@ -47,6 +75,7 @@ export const PROPOSAL_PRESETS: Record<
       yesResponseTitle: 'She Said Yes',
       yesResponseNote:
         'I promise to choose you on easy days, stand beside you on hard ones, and never stop giving you reasons to smile.',
+      youtubeId: DEFAULT_YOUTUBE_ID,
     },
   },
   roman_urdu: {
@@ -77,6 +106,7 @@ export const PROPOSAL_PRESETS: Record<
       yesResponseTitle: 'Ab Hum Hamesha Saath Hain',
       yesResponseNote:
         'Wada hai, har khushi aur har mushkil mein tumhara haath kabhi nahi chhodunga. Hamesha sirf tumhara.',
+      youtubeId: DEFAULT_YOUTUBE_ID,
     },
   },
   marry_me: {
@@ -107,6 +137,7 @@ export const PROPOSAL_PRESETS: Record<
       yesResponseTitle: 'Forever Begins Today',
       yesResponseNote:
         'Thank you for saying yes to a lifetime of late-night talks, shared dreams, and endless love.',
+      youtubeId: DEFAULT_YOUTUBE_ID,
     },
   },
   valentine: {
@@ -137,6 +168,7 @@ export const PROPOSAL_PRESETS: Record<
       yesResponseTitle: 'It Is A Date',
       yesResponseNote:
         'Consider your evening officially booked. Dress up, bring your smile, and leave everything else to me.',
+      youtubeId: DEFAULT_YOUTUBE_ID,
     },
   },
 };
