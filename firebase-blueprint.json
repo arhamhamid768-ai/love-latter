@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "Proposal": {
+      "title": "Proposal",
+      "description": "A personalized romantic proposal letter, reasons, question, and optional YouTube background song created by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the creator who owns this proposal.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "preset": {
+          "type": "string",
+          "enum": ["classic", "roman_urdu", "marry_me", "valentine"],
+          "description": "Selected tone preset."
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the person receiving the proposal."
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the sender."
+        },
+        "letterTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Heading of the love letter chapter."
+        },
+        "loveNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500,
+          "description": "Personal heartfelt message."
+        },
+        "reasons": {
+          "type": "array",
+          "description": "Three curated reasons why the sender loves the recipient."
+        },
+        "questionHeadline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "The primary proposal question."
+        },
+        "questionSubtext": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Supporting line below the question."
+        },
+        "yesLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Label on the affirmative button."
+        },
+        "yesResponseTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Heading shown on the celebration keepsake."
+        },
+        "yesResponseNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Promise note shown after she says yes."
+        },
+        "youtubeId": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Optional YouTube video ID for background song."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "accepted"],
+          "description": "Proposal lifecycle status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when proposal was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when proposal was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "preset",
+        "recipientName",
+        "senderName",
+        "letterTitle",
+        "loveNote",
+        "reasons",
+        "questionHeadline",
+        "questionSubtext",
+        "yesLabel",
+        "yesResponseTitle",
+        "yesResponseNote",
+        "youtubeId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProposalResponse": {
+      "title": "ProposalResponse",
+      "description": "An immutable keepsake confirmation recorded when a verified recipient clicks Yes on a proposal.",
+      "type": "object",
+      "properties": {
+        "proposalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "proposalOwnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "responderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "responderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "answer": {
+          "type": "string",
+          "enum": ["yes"]
+        },
+        "noAttempts": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "proposalId",
+        "proposalOwnerId",
+        "responderUid",
+        "responderName",
+        "answer",
+        "noAttempts",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Stores personalized proposals created by authenticated users and accessed individually by shareable proposalId."
+    },
+    "/proposals/{proposalId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/ProposalResponse" },
+      "description": "Stores immutable confirmation receipts when a signed-in recipient accepts a proposal."
+    }
+  }
+}

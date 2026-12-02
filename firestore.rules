@@ -1,0 +1,150 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidReasons(reasons) {
+      return reasons is list &&
+        reasons.size() == 3 &&
+        reasons[0] is string && reasons[0].size() >= 1 && reasons[0].size() <= 300 &&
+        reasons[1] is string && reasons[1].size() >= 1 && reasons[1].size() <= 300 &&
+        reasons[2] is string && reasons[2].size() >= 1 && reasons[2].size() <= 300;
+    }
+
+    function isValidProposal(data) {
+      return data.keys().hasAll([
+          'ownerId', 'preset', 'recipientName', 'senderName',
+          'letterTitle', 'loveNote', 'reasons', 'questionHeadline',
+          'questionSubtext', 'yesLabel', 'yesResponseTitle',
+          'yesResponseNote', 'youtubeId', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'preset', 'recipientName', 'senderName',
+          'letterTitle', 'loveNote', 'reasons', 'questionHeadline',
+          'questionSubtext', 'yesLabel', 'yesResponseTitle',
+          'yesResponseNote', 'youtubeId', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.preset in ['classic', 'roman_urdu', 'marry_me', 'valentine'] &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.letterTitle is string && data.letterTitle.size() >= 1 && data.letterTitle.size() <= 160 &&
+        data.loveNote is string && data.loveNote.size() >= 1 && data.loveNote.size() <= 1500 &&
+        isValidReasons(data.reasons) &&
+        data.questionHeadline is string && data.questionHeadline.size() >= 1 && data.questionHeadline.size() <= 160 &&
+        data.questionSubtext is string && data.questionSubtext.size() >= 1 && data.questionSubtext.size() <= 240 &&
+        data.yesLabel is string && data.yesLabel.size() >= 1 && data.yesLabel.size() <= 60 &&
+        data.yesResponseTitle is string && data.yesResponseTitle.size() >= 1 && data.yesResponseTitle.size() <= 120 &&
+        data.yesResponseNote is string && data.yesResponseNote.size() >= 1 && data.yesResponseNote.size() <= 600 &&
+        data.youtubeId is string && data.youtubeId.size() <= 20 && data.youtubeId.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.status in ['active', 'accepted'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProposalResponse(data, proposalId) {
+      return data.keys().hasAll([
+          'proposalId', 'proposalOwnerId', 'responderUid',
+          'responderName', 'answer', 'noAttempts', 'note', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'proposalId', 'proposalOwnerId', 'responderUid',
+          'responderName', 'answer', 'noAttempts', 'note', 'createdAt'
+        ]) &&
+        data.proposalId == proposalId &&
+        data.proposalOwnerId is string && isValidId(data.proposalOwnerId) &&
+        data.responderUid == request.auth.uid &&
+        data.responderName is string && data.responderName.size() >= 1 && data.responderName.size() <= 80 &&
+        data.answer == 'yes' &&
+        data.noAttempts is int && data.noAttempts >= 0 && data.noAttempts <= 500 &&
+        data.note is string && data.note.size() <= 300 &&
+        data.createdAt == request.time;
+    }
+
+    match /proposals/{proposalId} {
+      // Single-document get by secret proposalId (contains zero PII); list strictly owner-scoped
+      allow get: if isValidId(proposalId);
+      allow list: if isVerified() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerified() &&
+        isValidId(proposalId) &&
+        isValidProposal(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(proposalId) &&
+        isValidProposal(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'preset', 'recipientName', 'senderName', 'letterTitle',
+              'loveNote', 'reasons', 'questionHeadline', 'questionSubtext',
+              'yesLabel', 'yesResponseTitle', 'yesResponseNote', 'youtubeId',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status == 'active' &&
+            incoming().status == 'accepted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(proposalId) &&
+        existing().ownerId == request.auth.uid;
+
+      match /responses/{responseId} {
+        allow get: if isVerified() &&
+          isValidId(proposalId) &&
+          isValidId(responseId) &&
+          (existing().responderUid == request.auth.uid || existing().proposalOwnerId == request.auth.uid);
+
+        allow list: if isVerified() &&
+          (existing().proposalOwnerId == request.auth.uid || existing().responderUid == request.auth.uid);
+
+        allow create: if isVerified() &&
+          isValidId(proposalId) &&
+          isValidId(responseId) &&
+          isValidProposalResponse(incoming(), proposalId) &&
+          exists(/databases/$(database)/documents/proposals/$(proposalId)) &&
+          incoming().proposalOwnerId == get(/databases/$(database)/documents/proposals/$(proposalId)).data.ownerId;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

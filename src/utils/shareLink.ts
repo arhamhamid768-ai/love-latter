@@ -118,6 +118,23 @@ export function getInitialProposalState(): {
   return { config: PROPOSAL_PRESETS.classic.config, isSharedLink: false };
 }
 
+export function getProposalIdFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const id = params.get('id')?.trim();
+  if (id && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+    return id;
+  }
+  return null;
+}
+
+export function buildDatabaseShareUrl(proposalId: string): string {
+  const url = new URL(window.location.href);
+  url.search = `?id=${encodeURIComponent(proposalId)}`;
+  url.hash = '';
+  return url.toString();
+}
+
 export function buildShareableUrl(config: ProposalConfig): string {
   const token = encodeProposalConfig(config);
   const url = new URL(window.location.href);

@@ -1,5 +1,28 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Eye, Send, X } from 'lucide-react';
+import { signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  Check,
+  Cloud,
+  Copy,
+  Eye,
+  Heart,
+  LogIn,
+  LogOut,
+  Plus,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { auth, googleProvider } from '../firebase';
+import {
+  createSavedProposal,
+  deleteSavedProposal,
+  ProposalResponseRecord,
+  SavedProposalRecord,
+  subscribeMyProposals,
+  subscribeProposalResponses,
+  updateSavedProposal,
+} from '../services/proposalService';
 import {
   DEFAULT_YOUTUBE_ID,
   extractYouTubeId,
@@ -7,11 +30,19 @@ import {
   ProposalConfig,
   ProposalPresetId,
 } from '../types/proposal';
-import { buildShareableUrl } from '../utils/shareLink';
+import {
+  buildDatabaseShareUrl,
+  buildShareableUrl,
+} from '../utils/shareLink';
 
 interface CustomizeDrawerProps {
   open: boolean;
   config: ProposalConfig;
+  authUser: User | null;
+  authReady: boolean;
+  activeProposalId: string | null;
+  onSelectSavedProposal: (record: SavedProposalRecord) => void;
+  onClearSavedProposal: () => void;
   onChange: (next: ProposalConfig) => void;
   onClose: () => void;
   onPreviewAsRecipient: () => void;
@@ -20,11 +51,32 @@ interface CustomizeDrawerProps {
 export function CustomizeDrawer({
   open,
   config,
+  authUser,
+  authReady,
+  activeProposalId,
+  onSelectSavedProposal,
+  onClearSavedProposal,
   onChange,
   onClose,
   onPreviewAsRecipient,
 }: CustomizeDrawerProps) {
   const [copied, setCopied] = useState(false);
+  const [savingDb, setSavingDb] = useState(false);
+  const [dbFeedback, setDbFeedback] = useState('');
+  const [dbError, setDbError] = useState('');
+  const [savedList, setSavedList] = useState<SavedProposalRecord[]>([]);
+  const [responses, setResponses] = useState<ProposalResponseRecord[]>([]);
+  const [songInput, setSongInput] = useState(
+    config.youtubeId ? `https://www.youtube.com/watch?v=${config.youtubeId}` : ''
+  );
+
+  useEffect(() => {
+    setSongInput(
+      config.youtubeId
+        ? `https://www.youtube.com/watch?v=${config.youtubeId}`
+        : ''
+    );
+  }, [config.youtubeId, activeProposalId, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -35,9 +87,39 @@ export function CustomizeDrawer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (!open || !authReady || !authUser) {
+      setSavedList([]);
+      return;
+    }
+    const unsub = subscribeMyProposals(
+      authUser.uid,
+      (items) => setSavedList(items),
+      (err) => setDbError(err.message)
+    );
+    return () => unsub();
+  }, [open, authReady, authUser]);
+
+  useEffect(() => {
+    if (!open || !authReady || !authUser || !activeProposalId) {
+      setResponses([]);
+      return;
+    }
+    const unsub = subscribeProposalResponses(
+      activeProposalId,
+      authUser.uid,
+      (items) => setResponses(items),
+      () => setResponses([])
+    );
+    return () => unsub();
+  }, [open, authReady, authUser, activeProposalId]);
+
   if (!open) return null;
 
-  const shareUrl = buildShareableUrl(config);
+  const shareUrl = activeProposalId
+    ? buildDatabaseShareUrl(activeProposalId)
+    : buildShareableUrl(config);
+
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
     `Hey ${config.recipientName}, I made something special for you. Open this when you have a quiet minute: ${shareUrl}`
   )}`;
@@ -52,12 +134,82 @@ export function CustomizeDrawer({
     }
   };
 
+  const handleSignIn = async () => {
+    setDbError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setDbError(
+        err instanceof Error ? err.message : 'Google sign-in was cancelled.'
+      );
+    }
+  };
+
+  const handleSignOut = async () => {
+    setDbError('');
+    try {
+      await signOut(auth);
+      onClearSavedProposal();
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Could not sign out.');
+    }
+  };
+
+  const handleSaveToDatabase = async () => {
+    if (!authUser) {
+      await handleSignIn();
+      return;
+    }
+    setDbError('');
+    setDbFeedback('');
+    setSavingDb(true);
+    try {
+      if (activeProposalId) {
+        await updateSavedProposal(activeProposalId, config);
+        setDbFeedback('Saved changes to Firestore.');
+      } else {
+        const newId = await createSavedProposal(config);
+        onSelectSavedProposal({
+          id: newId,
+          ownerId: authUser.uid,
+          status: 'active',
+          config,
+          createdAtMs: Date.now(),
+          updatedAtMs: Date.now(),
+        });
+        setDbFeedback('Saved to database! Short link is ready below.');
+      }
+      setTimeout(() => setDbFeedback(''), 3200);
+    } catch (err) {
+      setDbError(
+        err instanceof Error ? err.message : 'Failed to save proposal.'
+      );
+    } finally {
+      setSavingDb(false);
+    }
+  };
+
+  const handleDeleteSaved = async (id: string) => {
+    setDbError('');
+    try {
+      await deleteSavedProposal(id);
+      if (activeProposalId === id) {
+        onClearSavedProposal();
+      }
+    } catch (err) {
+      setDbError(
+        err instanceof Error ? err.message : 'Failed to delete proposal.'
+      );
+    }
+  };
+
   const applyPreset = (presetId: ProposalPresetId) => {
     const presetConfig = PROPOSAL_PRESETS[presetId].config;
     onChange({
       ...presetConfig,
       recipientName:
-        config.recipientName !== PROPOSAL_PRESETS[config.preset].config.recipientName
+        config.recipientName !==
+        PROPOSAL_PRESETS[config.preset].config.recipientName
           ? config.recipientName
           : presetConfig.recipientName,
       senderName:
@@ -93,7 +245,7 @@ export function CustomizeDrawer({
               Personalize Your Proposal
             </h2>
             <p className="text-xs text-[#68525A] mt-0.5">
-              Customize every word, then copy your private link to send her
+              Save to Firestore for a short link &amp; live Yes notifications
             </p>
           </div>
           <button
@@ -107,29 +259,188 @@ export function CustomizeDrawer({
         </div>
 
         <div className="p-6 space-y-6 flex-1">
+          {/* Cloud Database & Saved Proposals Section */}
+          <div className="rounded-2xl bg-[#FBF8F7] border border-[rgba(138,43,72,0.14)] p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#23141A]">
+                <Cloud className="w-4 h-4 text-[#B8254E] shrink-0" />
+                <span>Database Sync</span>
+              </div>
+
+              {authUser ? (
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="text-xs font-medium text-[#68525A] hover:text-[#23141A] flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sign Out</span>
+                </button>
+              ) : null}
+            </div>
+
+            {!authUser ? (
+              <div className="space-y-3">
+                <p className="text-xs text-[#68525A] leading-relaxed">
+                  Sign in with Google to store proposals in Firestore, get clean
+                  short links, and track when she says Yes.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSignIn}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#23141A] hover:bg-[#3A222B] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" />
+                  <span>Sign In with Google</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="text-xs text-[#68525A]">
+                  Signed in as{' '}
+                  <span className="font-medium text-[#23141A]">
+                    {authUser.displayName || authUser.email}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={savingDb}
+                    onClick={handleSaveToDatabase}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#23141A] hover:bg-[#3A222B] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                  >
+                    <Cloud className="w-4 h-4 shrink-0" />
+                    <span>
+                      {savingDb
+                        ? 'Saving...'
+                        : activeProposalId
+                          ? 'Update Saved Proposal'
+                          : 'Save Proposal to Database'}
+                    </span>
+                  </button>
+
+                  {activeProposalId && (
+                    <button
+                      type="button"
+                      onClick={onClearSavedProposal}
+                      className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[rgba(138,43,72,0.2)] bg-white text-[#23141A] hover:bg-[#F7EFF2] text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>New</span>
+                    </button>
+                  )}
+                </div>
+
+                {dbFeedback && (
+                  <p className="text-xs font-medium text-[#B8254E]">
+                    {dbFeedback}
+                  </p>
+                )}
+
+                {responses.length > 0 && (
+                  <div className="pt-3 border-t border-[rgba(138,43,72,0.12)] space-y-2">
+                    <p className="text-xs font-semibold text-[#B8254E] flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
+                      <span>She Said Yes!</span>
+                    </p>
+                    {responses.map((resp) => (
+                      <div
+                        key={resp.id}
+                        className="text-xs text-[#23141A] bg-white border border-[rgba(138,43,72,0.12)] rounded-xl p-3 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[#68525A]">
+                          <span className="font-medium text-[#23141A]">
+                            {resp.responderName}
+                          </span>
+                          <span className="tabular-nums">
+                            {resp.noAttempts} No dodges
+                          </span>
+                        </div>
+                        {resp.note && (
+                          <p className="italic text-[#23141A]">“{resp.note}”</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {savedList.length > 0 && (
+                  <div className="pt-3 border-t border-[rgba(138,43,72,0.12)] space-y-2">
+                    <p className="text-xs font-semibold text-[#68525A]">
+                      Your Saved Proposals ({savedList.length})
+                    </p>
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {savedList.map((item) => {
+                        const isSelected = activeProposalId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`flex items-center justify-between gap-3 p-3 rounded-xl border text-xs ${
+                              isSelected
+                                ? 'bg-white border-[#B8254E]'
+                                : 'bg-white border-[rgba(138,43,72,0.12)]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectSavedProposal(item)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <p className="font-semibold text-[#23141A] truncate">
+                                For {item.config.recipientName}
+                              </p>
+                              <p className="text-[#68525A] truncate mt-0.5">
+                                {item.config.questionHeadline} ·{' '}
+                                {new Date(item.updatedAtMs).toLocaleDateString()}
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSaved(item.id)}
+                              aria-label={`Delete proposal for ${item.config.recipientName}`}
+                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#68525A] hover:text-[#B8254E] hover:bg-[#F7EFF2] transition-colors shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {dbError && <p className="text-xs text-[#B8254E]">{dbError}</p>}
+          </div>
+
           {/* Style Preset Selector */}
           <div>
             <label className="block text-xs font-semibold text-[#68525A] mb-2">
-              Choose Language & Tone Preset
+              Choose Language &amp; Tone Preset
             </label>
             <div className="grid grid-cols-2 gap-2 p-1 bg-[#F7EFF2] rounded-xl">
-              {(Object.keys(PROPOSAL_PRESETS) as ProposalPresetId[]).map((id) => {
-                const active = config.preset === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => applyPreset(id)}
-                    className={`min-h-[42px] px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap truncate ${
-                      active
-                        ? 'bg-white text-[#23141A] shadow-xs'
-                        : 'text-[#68525A] hover:text-[#23141A]'
-                    }`}
-                  >
-                    {PROPOSAL_PRESETS[id].label}
-                  </button>
-                );
-              })}
+              {(Object.keys(PROPOSAL_PRESETS) as ProposalPresetId[]).map(
+                (id) => {
+                  const active = config.preset === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => applyPreset(id)}
+                      className={`min-h-[42px] px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap truncate ${
+                        active
+                          ? 'bg-white text-[#23141A] shadow-xs'
+                          : 'text-[#68525A] hover:text-[#23141A]'
+                      }`}
+                    >
+                      {PROPOSAL_PRESETS[id].label}
+                    </button>
+                  );
+                }
+              )}
             </div>
           </div>
 
@@ -145,6 +456,7 @@ export function CustomizeDrawer({
               <input
                 id="recipient-name"
                 type="text"
+                maxLength={80}
                 value={config.recipientName}
                 onChange={(e) =>
                   onChange({ ...config, recipientName: e.target.value })
@@ -164,6 +476,7 @@ export function CustomizeDrawer({
               <input
                 id="sender-name"
                 type="text"
+                maxLength={80}
                 value={config.senderName}
                 onChange={(e) =>
                   onChange({ ...config, senderName: e.target.value })
@@ -186,6 +499,7 @@ export function CustomizeDrawer({
               <input
                 id="question-headline"
                 type="text"
+                maxLength={160}
                 value={config.questionHeadline}
                 onChange={(e) =>
                   onChange({ ...config, questionHeadline: e.target.value })
@@ -204,6 +518,7 @@ export function CustomizeDrawer({
               <input
                 id="question-subtext"
                 type="text"
+                maxLength={240}
                 value={config.questionSubtext}
                 onChange={(e) =>
                   onChange({ ...config, questionSubtext: e.target.value })
@@ -225,6 +540,7 @@ export function CustomizeDrawer({
               <input
                 id="letter-title"
                 type="text"
+                maxLength={160}
                 value={config.letterTitle}
                 onChange={(e) =>
                   onChange({ ...config, letterTitle: e.target.value })
@@ -243,6 +559,7 @@ export function CustomizeDrawer({
               <textarea
                 id="love-note"
                 rows={3}
+                maxLength={1500}
                 value={config.loveNote}
                 onChange={(e) =>
                   onChange({ ...config, loveNote: e.target.value })
@@ -261,6 +578,7 @@ export function CustomizeDrawer({
               <input
                 key={idx}
                 type="text"
+                maxLength={300}
                 aria-label={`Reason ${idx + 1}`}
                 value={config.reasons[idx]}
                 onChange={(e) => updateReason(idx, e.target.value)}
@@ -282,6 +600,7 @@ export function CustomizeDrawer({
                 <input
                   id="yes-label"
                   type="text"
+                  maxLength={60}
                   value={config.yesLabel}
                   onChange={(e) =>
                     onChange({ ...config, yesLabel: e.target.value })
@@ -299,6 +618,7 @@ export function CustomizeDrawer({
                 <input
                   id="yes-title"
                   type="text"
+                  maxLength={120}
                   value={config.yesResponseTitle}
                   onChange={(e) =>
                     onChange({ ...config, yesResponseTitle: e.target.value })
@@ -318,6 +638,7 @@ export function CustomizeDrawer({
               <textarea
                 id="yes-note"
                 rows={2}
+                maxLength={600}
                 value={config.yesResponseNote}
                 onChange={(e) =>
                   onChange({ ...config, yesResponseNote: e.target.value })
@@ -338,13 +659,10 @@ export function CustomizeDrawer({
             <input
               id="youtube-song"
               type="text"
-              defaultValue={
-                config.youtubeId
-                  ? `https://www.youtube.com/watch?v=${config.youtubeId}`
-                  : ''
-              }
+              value={songInput}
               onChange={(e) => {
                 const raw = e.target.value;
+                setSongInput(raw);
                 if (!raw.trim()) {
                   onChange({ ...config, youtubeId: '' });
                   return;
@@ -376,12 +694,18 @@ export function CustomizeDrawer({
               {copied ? (
                 <>
                   <Check className="w-4 h-4 shrink-0" />
-                  <span>Link Copied!</span>
+                  <span>
+                    {activeProposalId ? 'Short Link Copied!' : 'Link Copied!'}
+                  </span>
                 </>
               ) : (
                 <>
                   <Copy className="w-4 h-4 shrink-0" />
-                  <span>Copy Shareable Link</span>
+                  <span>
+                    {activeProposalId
+                      ? 'Copy Database Short Link'
+                      : 'Copy Shareable Link'}
+                  </span>
                 </>
               )}
             </button>

@@ -7,7 +7,7 @@ import { ResilientImage } from './ResilientImage';
 interface QuestionStageProps {
   config: ProposalConfig;
   onBack: () => void;
-  onYes: () => void;
+  onYes: (noAttempts: number) => void;
   onNoAttempt: () => void;
 }
 
@@ -131,7 +131,7 @@ export function QuestionStage({
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <button
                   type="button"
-                  onClick={onYes}
+                  onClick={() => onYes(noCount)}
                   style={{ transform: `scale(${yesScale})` }}
                   className="relative z-10 min-h-[52px] px-8 py-3.5 rounded-xl bg-[#B8254E] hover:bg-[#981B3E] text-white text-base font-semibold flex items-center gap-2.5 shadow-md transition-transform duration-200 ease-out active:scale-95 whitespace-nowrap"
                 >
@@ -148,7 +148,7 @@ export function QuestionStage({
                       e.preventDefault();
                       dodgeNoButton();
                     }}
-                    onClick={surrenderMode ? onYes : dodgeNoButton}
+                    onClick={surrenderMode ? () => onYes(noCount) : dodgeNoButton}
                     className="min-h-[48px] px-6 py-3 rounded-xl border border-[rgba(138,43,72,0.22)] bg-white text-[#68525A] hover:text-[#23141A] text-sm font-medium transition-colors whitespace-nowrap"
                   >
                     {currentNoText}
@@ -168,7 +168,7 @@ export function QuestionStage({
                       dodgeNoButton();
                     }
                   }}
-                  onClick={surrenderMode ? onYes : dodgeNoButton}
+                  onClick={surrenderMode ? () => onYes(noCount) : dodgeNoButton}
                   style={{
                     transform: `translate3d(${noPos.x}px, ${noPos.y}px, 0)`,
                   }}

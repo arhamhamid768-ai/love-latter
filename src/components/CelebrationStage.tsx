@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { Check, Copy, Download, Heart, RotateCcw } from 'lucide-react';
+import { signInWithPopup, User } from 'firebase/auth';
+import { Check, Copy, Download, Heart, RotateCcw, Send } from 'lucide-react';
 import { motion } from 'motion/react';
+import { auth, googleProvider } from '../firebase';
+import { recordOfficialYesResponse } from '../services/proposalService';
 import { PROPOSAL_IMAGES, ProposalConfig } from '../types/proposal';
 import { downloadKeepsakeCard } from '../utils/keepsakeCard';
 import { ResilientImage } from './ResilientImage';
@@ -8,6 +11,10 @@ import { ResilientImage } from './ResilientImage';
 interface CelebrationStageProps {
   config: ProposalConfig;
   isSharedLink: boolean;
+  proposalId: string | null;
+  proposalOwnerId: string | null;
+  authUser: User | null;
+  noAttempts: number;
   onReplay: () => void;
   onOpenCustomize: () => void;
 }
@@ -15,10 +22,18 @@ interface CelebrationStageProps {
 export function CelebrationStage({
   config,
   isSharedLink,
+  proposalId,
+  proposalOwnerId,
+  authUser,
+  noAttempts,
   onReplay,
   onOpenCustomize,
 }: CelebrationStageProps) {
   const [copiedReply, setCopiedReply] = useState(false);
+  const [replyNote, setReplyNote] = useState('');
+  const [savingResponse, setSavingResponse] = useState(false);
+  const [savedResponse, setSavedResponse] = useState(false);
+  const [responseError, setResponseError] = useState('');
 
   const formattedDate = new Date().toLocaleDateString('en-US', {
     month: 'long',
@@ -37,6 +52,36 @@ export function CelebrationStage({
       setTimeout(() => setCopiedReply(false), 2400);
     } catch {
       setCopiedReply(false);
+    }
+  };
+
+  const handleSaveOfficialYes = async () => {
+    if (!proposalId || !proposalOwnerId) return;
+    setResponseError('');
+    setSavingResponse(true);
+    try {
+      let currentUser = authUser || auth.currentUser;
+      if (!currentUser) {
+        const cred = await signInWithPopup(auth, googleProvider);
+        currentUser = cred.user;
+      }
+      await recordOfficialYesResponse({
+        proposalId,
+        proposalOwnerId,
+        responderName:
+          currentUser.displayName || config.recipientName || 'My Love',
+        noAttempts,
+        note: replyNote,
+      });
+      setSavedResponse(true);
+    } catch (err) {
+      setResponseError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save confirmation right now.'
+      );
+    } finally {
+      setSavingResponse(false);
     }
   };
 
@@ -88,6 +133,14 @@ export function CelebrationStage({
                 <span>Question: {config.questionHeadline}</span>
                 <span aria-hidden="true">·</span>
                 <span>Answer: {config.yesLabel}</span>
+                {noAttempts > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      Playful No dodges: {noAttempts}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
 
@@ -102,6 +155,63 @@ export function CelebrationStage({
               </div>
             </div>
           </div>
+
+          {/* Optional Database Confirmation Receipt for Saved Proposals */}
+          {proposalId && proposalOwnerId && (
+            <div className="rounded-2xl bg-[#FBF8F7] border border-[rgba(138,43,72,0.12)] p-5 sm:p-6 space-y-3">
+              {savedResponse ? (
+                <div className="flex items-center gap-3 text-sm font-medium text-[#23141A]">
+                  <span className="w-7 h-7 rounded-full bg-[#B8254E] text-white flex items-center justify-center shrink-0">
+                    <Check className="w-4 h-4" />
+                  </span>
+                  <span>
+                    Your official Yes is saved in {config.senderName}’s keepsake
+                    database.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#23141A]">
+                      Send Official Keepsake Receipt to {config.senderName}
+                    </h2>
+                    <p className="text-xs text-[#68525A] mt-0.5">
+                      Leave an optional note and save your Yes directly to the
+                      database.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <input
+                      type="text"
+                      value={replyNote}
+                      maxLength={300}
+                      onChange={(e) => setReplyNote(e.target.value)}
+                      placeholder="Write a sweet note back (optional)..."
+                      className="flex-1 min-h-[44px] px-3.5 py-2 text-sm bg-white border border-[rgba(138,43,72,0.18)] rounded-xl text-[#23141A] focus:outline-none focus:border-[#B8254E]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingResponse}
+                      onClick={handleSaveOfficialYes}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#23141A] hover:bg-[#3A222B] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {savingResponse
+                          ? 'Saving...'
+                          : authUser
+                            ? 'Save Official Yes'
+                            : 'Sign In & Save Yes'}
+                      </span>
+                    </button>
+                  </div>
+                  {responseError && (
+                    <p className="text-xs text-[#B8254E]">{responseError}</p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           <div className="h-px bg-[rgba(138,43,72,0.12)]" />
 
